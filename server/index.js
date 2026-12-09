@@ -1,0 +1,222 @@
+import express from 'express'
+import { pool } from './db.js'
+
+const app = express()
+const PORT = Number(process.env.PORT) || 3001
+const TEXTURES = ['oak', 'walnut', 'white', 'charcoal']
+
+app.use(express.json())
+
+// Health check does not need a device id, so register it before the middleware.
+app.get('/api/health', async (req, res) => {
+  try {
+    await pool.query('SELECT 1')
+    res.json({ ok: true })
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message })
+  }
+})
+
+function requireDeviceId(req, res, next) {
+  const deviceId = req.get('X-Device-Id')
+
+  if (!deviceId || deviceId.length > 200) {
+    return res.status(400).json({ error: 'Missing or invalid X-Device-Id header' })
+  }
+
+  req.deviceId = deviceId
+  next()
+}
+
+app.use('/api', requireDeviceId)
+
+// Effective values: the device's saved configuration, falling back to defaults.
+const productSelect = `
+  SELECT p.id,
+         p.product_name,
+         p.slug,
+         p.category,
+         p.price,
+         p.length_mm AS default_length_mm,
+         p.width_mm  AS default_width_mm,
+         p.height_mm AS default_height_mm,
+         COALESCE(c.length_mm, p.length_mm) AS length_mm,
+         COALESCE(c.width_mm,  p.width_mm)  AS width_mm,
+         COALESCE(c.height_mm, p.height_mm) AS height_mm,
+         COALESCE(c.texture, 'oak')         AS texture,
+         (c.device_id IS NOT NULL)          AS customized,
+         c.updated_at
+  FROM products p
+  LEFT JOIN configurations c
+    ON c.product_id = p.id AND c.device_id = $1
+`
+
+function toProduct(row) {
+  return {
+    id: row.id,
+    name: row.product_name,
+    slug: row.slug,
+    category: row.category,
+    price: Number(row.price),
+    defaultLengthMm: row.default_length_mm,
+    defaultWidthMm: row.default_width_mm,
+    defaultHeightMm: row.default_height_mm,
+    lengthMm: row.length_mm,
+    widthMm: row.width_mm,
+    heightMm: row.height_mm,
+    texture: row.texture,
+    customized: row.customized,
+    updatedAt: row.updated_at,
+  }
+}
+
+app.get('/api/categories', async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT category, count(*)::int AS count
+       FROM products
+       GROUP BY category
+       ORDER BY min(id)`,
+    )
+    res.json(rows)
+  } catch (err) {
+    next(err)
+  }
+})
+
+app.get('/api/products', async (req, res, next) => {
+  try {
+    const { category } = req.query
+    const params = [req.deviceId]
+    let sql = productSelect
+
+    if (category) {
+      params.push(category)
+      sql += ' WHERE p.category = $2'
+    }
+
+    sql += ' ORDER BY p.id'
+
+    const { rows } = await pool.query(sql, params)
+    res.json(rows.map(toProduct))
+  } catch (err) {
+    next(err)
+  }
+})
+
+app.get('/api/products/:id', async (req, res, next) => {
+  try {
+    const id = Number(req.params.id)
+
+    if (!Number.isInteger(id)) {
+      return res.status(400).json({ error: 'Product id must be an integer' })
+    }
+
+    const { rows } = await pool.query(`${productSelect} WHERE p.id = $2`, [req.deviceId, id])
+
+    if (rows.length === 0) {
+      return res.status(404).json({ error: 'Product not found' })
+    }
+
+    res.json(toProduct(rows[0]))
+  } catch (err) {
+    next(err)
+  }
+})
+
+const isPositiveInt = (value) => Number.isInteger(value) && value > 0 && value <= 100000
+
+app.post('/api/configurations', async (req, res, next) => {
+  try {
+    const { productId, lengthMm, widthMm, heightMm, texture } = req.body ?? {}
+
+    if (!Number.isInteger(productId)) {
+      return res.status(400).json({ error: 'productId must be an integer' })
+    }
+
+    if (![lengthMm, widthMm, heightMm].every(isPositiveInt)) {
+      return res.status(400).json({ error: 'lengthMm, widthMm and heightMm must be positive integers' })
+    }
+
+    if (!TEXTURES.includes(texture)) {
+      return res.status(400).json({ error: `texture must be one of: ${TEXTURES.join(', ')}` })
+    }
+
+    const product = await pool.query('SELECT 1 FROM products WHERE id = $1', [productId])
+
+    if (product.rowCount === 0) {
+      return res.status(404).json({ error: 'Product not found' })
+    }
+
+    const { rows } = await pool.query(
+      `INSERT INTO configurations (device_id, product_id, length_mm, width_mm, height_mm, texture)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (device_id, product_id)
+       DO UPDATE SET length_mm  = EXCLUDED.length_mm,
+                     width_mm   = EXCLUDED.width_mm,
+                     height_mm  = EXCLUDED.height_mm,
+                     texture    = EXCLUDED.texture,
+                     updated_at = now()
+       RETURNING product_id, length_mm, width_mm, height_mm, texture, updated_at`,
+      [req.deviceId, productId, lengthMm, widthMm, heightMm, texture],
+    )
+
+    const saved = rows[0]
+    res.status(201).json({
+      productId: saved.product_id,
+      lengthMm: saved.length_mm,
+      widthMm: saved.width_mm,
+      heightMm: saved.height_mm,
+      texture: saved.texture,
+      updatedAt: saved.updated_at,
+    })
+  } catch (err) {
+    next(err)
+  }
+})
+
+app.get('/api/configurations/:productId', async (req, res, next) => {
+  try {
+    const productId = Number(req.params.productId)
+
+    if (!Number.isInteger(productId)) {
+      return res.status(400).json({ error: 'Product id must be an integer' })
+    }
+
+    const { rows } = await pool.query(
+      `SELECT product_id, length_mm, width_mm, height_mm, texture, updated_at
+       FROM configurations
+       WHERE device_id = $1 AND product_id = $2`,
+      [req.deviceId, productId],
+    )
+
+    if (rows.length === 0) {
+      return res.status(404).json({ error: 'No saved configuration for this product' })
+    }
+
+    const saved = rows[0]
+    res.json({
+      productId: saved.product_id,
+      lengthMm: saved.length_mm,
+      widthMm: saved.width_mm,
+      heightMm: saved.height_mm,
+      texture: saved.texture,
+      updatedAt: saved.updated_at,
+    })
+  } catch (err) {
+    next(err)
+  }
+})
+
+app.use('/api', (req, res) => {
+  res.status(404).json({ error: `Unknown endpoint: ${req.method} ${req.originalUrl}` })
+})
+
+app.use((err, req, res, _next) => {
+  console.error(err)
+  res.status(500).json({ error: 'Internal server error' })
+})
+
+app.listen(PORT, () => {
+  console.log(`API running at http://localhost:${PORT}`)
+})
