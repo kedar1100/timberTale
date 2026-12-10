@@ -476,6 +476,35 @@
   flex-wrap: wrap;
   gap: 10px;
 }
+
+.state-box {
+  padding: 26px 20px;
+  text-align: center;
+  background: #faf8f6;
+  border: 1px dashed #ddd5cd;
+  border-radius: 12px;
+}
+
+.state-box p {
+  margin: 0 0 10px;
+}
+
+.state-box a {
+  color: #9a5b2a;
+}
+
+.state-box .hint {
+  color: #a39a91;
+  font-size: 13px;
+}
+
+.state-box code {
+  padding: 1px 5px;
+  font-size: 12px;
+  background: #f0ece7;
+  border-radius: 4px;
+}
+
 .notice {
   margin: 14px 0 0;
   font-size: 13px;

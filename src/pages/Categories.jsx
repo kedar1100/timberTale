@@ -37,30 +37,39 @@ function Categories() {
       {status === 'error' && <div className="banner error">{error}</div>}
       {status === 'loading' && <p className="empty-panel">Loading categories…</p>}
 
-      <div className="category-grid">
-        {categories.map((category) => {
-          const label = labelFromSlug(category.category)
-          const image = imagesForCategory(category.category)[0]
+      {status === 'ready' && categories.length === 0 && (
+        <div className="empty-panel state-box">
+          <p>No categories yet — the product catalogue is empty.</p>
+          <p className="hint">Run <code>npm run db:setup</code> to load the sample products.</p>
+        </div>
+      )}
 
-          return (
-            <Link key={category.category} to={`/category/${category.category}`} className="category-tile">
-              <div className="category-media">
-                {image ? (
-                  <img src={image} alt={label} />
-                ) : (
-                  <span className="placeholder">{label.charAt(0)}</span>
-                )}
-              </div>
-              <div className="category-body">
-                <h2>{label}</h2>
-                <span>
-                  {category.count} {category.count === 1 ? 'product' : 'products'}
-                </span>
-              </div>
-            </Link>
-          )
-        })}
-      </div>
+      {categories.length > 0 && (
+        <div className="category-grid">
+          {categories.map((category) => {
+            const label = labelFromSlug(category.category)
+            const image = imagesForCategory(category.category)[0]
+
+            return (
+              <Link key={category.category} to={`/category/${category.category}`} className="category-tile">
+                <div className="category-media">
+                  {image ? (
+                    <img src={image} alt={label} />
+                  ) : (
+                    <span className="placeholder">{label.charAt(0)}</span>
+                  )}
+                </div>
+                <div className="category-body">
+                  <h2>{label}</h2>
+                  <span>
+                    {category.count} {category.count === 1 ? 'product' : 'products'}
+                  </span>
+                </div>
+              </Link>
+            )
+          })}
+        </div>
+      )}
     </section>
   )
 }
