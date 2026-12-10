@@ -76,7 +76,7 @@ function ProductDetailView({ id }) {
         texture: saved.texture,
         customized: true,
       }))
-      setNotice('Configuration saved to the database.')
+      setNotice('Configuration saved')
     } catch (err) {
       setError(err.message)
     } finally {
