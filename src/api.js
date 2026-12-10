@@ -42,3 +42,10 @@ export function saveConfig(body) {
     body: JSON.stringify(body),
   })
 }
+
+export function resetConfig(productId){
+  return request(`/api/configurations/${productId}`,
+    {method: 'DELETE'
+      
+    })
+}

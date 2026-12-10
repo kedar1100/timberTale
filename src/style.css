@@ -454,6 +454,28 @@
   cursor: default;
 }
 
+.reset-btn{
+  width: 100%;
+  max-width: 280px;
+  padding: 12px 14px;
+  color: #dd915b;
+  font-weight: 600;
+  background: #ffffff;
+  border: 1px solid #d8d1c9;
+  border-radius: 9px;
+  cursor: pointer;
+}
+
+.reset-btn:disabled{
+  opacity: 0.55;
+  cursor: default;
+}
+
+.form-actions{
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
 .notice {
   margin: 14px 0 0;
   font-size: 13px;

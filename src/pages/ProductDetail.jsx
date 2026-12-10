@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { getProduct, saveConfig } from '../api'
+import { getProduct, saveConfig , resetConfig} from '../api'
 import { imagesForProduct } from '../images'
 import { formatPrice, labelFromSlug } from '../format'
 import Slideshow from '../components/Slideshow'
+
 
 const TEXTURES = ['oak', 'walnut', 'white', 'charcoal']
 const title = (value) => value.charAt(0).toUpperCase() + value.slice(1)
@@ -14,6 +15,7 @@ function ProductDetailView({ id }) {
   const [error, setError] = useState('')
   const [form, setForm] = useState(null)
   const [saving, setSaving] = useState(false)
+  const [resetting,setResetting] = useState(false)
   const [notice, setNotice] = useState('')
 
   useEffect(() => {
@@ -82,6 +84,32 @@ function ProductDetailView({ id }) {
     } finally {
       setSaving(false)
     }
+  }
+
+  async function handleReset() {
+    if(!product) return
+
+    setResetting(true)
+    setNotice('')
+    setError('')
+
+    try {
+      await resetConfig(product.id)
+
+      const fresh = await getProduct(product.id)
+      setProduct(fresh)
+      setForm({
+        lengthMm: fresh.lengthMm,
+        widthMm: fresh.widthMm,
+        heightMm: fresh.heightMm,
+        texture: fresh.texture,
+      })
+      setNotice('Reset to default configuration.')
+    } catch(err){
+        setError(err.message)
+      }finally{
+        setResetting(false)
+      }
   }
 
   if (status === 'loading') {
@@ -186,10 +214,16 @@ function ProductDetailView({ id }) {
                 ))}
               </div>
             </div>
+            <div className='form-actions'>
 
             <button className="save-btn" type="submit" disabled={saving}>
               {saving ? 'Saving…' : 'Save configuration'}
             </button>
+
+            <button className="reset-btn" type="button" onClick={handleReset} disabled={saving || resetting || !product.customized}>
+              {resetting ? 'Please Wait...' : 'Reset'}
+            </button>
+            </div>
 
             {notice && <p className="notice ok">{notice}</p>}
             {error && <p className="notice err">{error}</p>}

@@ -12,6 +12,9 @@ opened on the same browser.
 | Frontend | React 19 + Vite + React Router (JavaScript) |
 | Backend  | Node.js + Express                           |
 | Database | PostgreSQL (hosted on Neon) via `pg`      |
+| Dataabase management | DBeaver + Neon       |
+
+
 
 ## Pages
 

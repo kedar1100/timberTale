@@ -175,6 +175,21 @@ app.post('/api/configurations', async (req, res, next) => {
   }
 })
 
+app.delete('/api/configurations/:productId', async (req, res, next) => {
+  try {
+    const productId = Number(req.params.productId)
+
+    if (!Number.isInteger(productId)) {
+      return res.status(400).json({ error: 'Product id must be an integer' })
+    }
+
+    await pool.query('DELETE FROM configurations WHERE device_id = $1 AND product_id = $2', [req.deviceId, productId])
+
+    res.status(204).end()
+  }catch(err){
+    next(err)
+  }
+})
 app.get('/api/configurations/:productId', async (req, res, next) => {
   try {
     const productId = Number(req.params.productId)
