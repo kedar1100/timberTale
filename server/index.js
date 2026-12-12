@@ -232,6 +232,12 @@ app.use((err, req, res, _next) => {
   res.status(500).json({ error: 'Internal server error' })
 })
 
-app.listen(PORT, () => {
-  console.log(`API running at http://localhost:${PORT}`)
-})
+// Locally this starts a normal server. On Vercel the app is imported by
+// api/index.js and runs as a serverless function, so it must not bind a port.
+if (!process.env.VERCEL) {
+  app.listen(PORT, () => {
+    console.log(`API running at http://localhost:${PORT}`)
+  })
+}
+
+export default app

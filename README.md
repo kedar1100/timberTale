@@ -31,6 +31,9 @@ timber-tale/
 ├── .env                  # Neon credentials (not committed)
 ├── .env.example          # template for .env
 ├── vite.config.js        # dev proxy: /api -> http://localhost:3001
+├── vercel.json           # Vercel rewrites: /api/* -> function, SPA fallback
+├── api/
+│   └── index.js          # Vercel serverless entry: exports the Express app
 ├── src/
 │   ├── main.jsx          # React entry point + BrowserRouter
 │   ├── App.jsx           # header + routes
@@ -168,6 +171,7 @@ All endpoints return JSON. Except for the health check, every request needs the
 | GET    | `/api/products/:id`              | –                                                      | one product                    |
 | POST   | `/api/configurations`            | `{ productId, lengthMm, widthMm, heightMm, texture }` | `201` + saved configuration  |
 | GET    | `/api/configurations/:productId` | –                                                      | saved configuration or `404` |
+| DELETE | `/api/configurations/:productId` | –                                                      | `204 No Content`             |
 
 `GET /api/products` returns **effective** values: the device's saved
 configuration if one exists, otherwise the product defaults. `customized`
@@ -215,3 +219,56 @@ needed after adding images — just refresh.
    a "Customized" badge.
 8. On reload, `GET /api/products/:id` reads the saved row back from the
    database, so the configuration is still there.
+
+## 7. Deployment (Vercel)
+
+The frontend is static files and the Express app runs as a single Vercel
+serverless function, so everything is served from one origin — no CORS, and
+`src/api.js` still calls the relative path `/api/...`.
+
+How the pieces fit:
+
+```
+browser ──► vercel.app/            ──► dist/index.html      (static, SPA)
+        ──► vercel.app/assets/*    ──► dist/assets/*        (static)
+        ──► vercel.app/api/*       ──► api/index.js ──► server/index.js ──► Neon
+        ──► vercel.app/product/4   ──► dist/index.html      (SPA fallback)
+```
+
+- `api/index.js` exports the Express app as the function handler.
+- `server/index.js` only calls `app.listen()` when `process.env.VERCEL` is
+  absent, so the same file works locally and in the function.
+- `vercel.json` rewrites `/api/:path*` to the function and every non-`/api`
+  path to `index.html` (which is what makes deep links like `/product/4` work).
+
+### Deploy steps
+
+1. Import the repo at <https://vercel.com/new>. Settings: framework **Vite**,
+   build `npm run build`, output `dist`, root `./`.
+2. Add the database credentials under **Settings → Environment Variables**
+   (`.env` is gitignored, so the function has no credentials otherwise). Same
+   keys as `.env`, **without** the surrounding quotes:
+
+   | Name         | Value                                    |
+   | ------------ | ---------------------------------------- |
+   | `PGHOST`     | `<project>-pooler.<region>.aws.neon.tech` |
+   | `PGDATABASE` | `neondb`                                 |
+   | `PGUSER`     | `<user>`                                 |
+   | `PGPASSWORD` | `<password>`                             |
+   | `PGSSLMODE`  | `require` (optional)                     |
+3. Deploy. `npm run db:setup` is **not** part of the deploy — the Neon tables
+   already exist and the script is a local/CI tool only.
+
+### Verifying a deployment
+
+| URL                     | Expected                                    |
+| ----------------------- | ------------------------------------------- |
+| `/api/health`           | `{"ok":true}`                               |
+| `/api/categories`       | one row per category                        |
+| `/product/4`            | product page, no 404 (SPA rewrite works)    |
+| `/category/foo`         | "No furniture found" empty state            |
+| Save, then reload       | configuration still there                   |
+
+If `/api/*` returns Vercel's HTML 404, the function is not deployed. If it
+returns `500` with `{"ok":false,...}`, the `PG*` variables are missing. If a
+deep link 404s, the `index.html` rewrite is missing.
