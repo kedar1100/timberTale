@@ -1,3 +1,6 @@
+-- Levenshtein matching for fuzzy product search.
+CREATE EXTENSION IF NOT EXISTS fuzzystrmatch;
+
 -- Default catalogue of furniture products.
 CREATE TABLE IF NOT EXISTS products (
   id           SERIAL PRIMARY KEY,

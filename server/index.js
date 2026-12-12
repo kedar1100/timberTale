@@ -84,18 +84,69 @@ app.get('/api/categories', async (req, res, next) => {
   }
 })
 
+// Word-level Levenshtein match. Every word of the query must be within an
+// edit distance of some word in the product's name/slug/category. A substring
+// hit counts as an exact match so prefixes like "ward" still find "Wardrobe".
+function fuzzyMatch(queryParam) {
+  return `
+  CROSS JOIN LATERAL (
+    SELECT bool_and(t.best <= t.allowed) AS matches,
+           COALESCE(sum(t.best), 0)::int   AS score,
+           COALESCE(max(t.best), 0)::int   AS worst
+    FROM (
+      SELECT min(
+               CASE WHEN w.word LIKE '%' || qt.token || '%' THEN 0
+                    ELSE levenshtein(qt.token, w.word)
+               END
+             ) AS best,
+             GREATEST(1, LEAST(2, ceil(length(qt.token) / 3.0)::int)) AS allowed
+      FROM unnest(string_to_array(regexp_replace(lower(${queryParam}), '[^a-z0-9]+', ' ', 'g'), ' ')) AS qt(token)
+      CROSS JOIN LATERAL unnest(
+        string_to_array(
+          regexp_replace(lower(p.product_name || ' ' || p.slug || ' ' || p.category), '[^a-z0-9]+', ' ', 'g'),
+          ' '
+        )
+      ) AS w(word)
+      WHERE qt.token <> '' AND w.word <> ''
+      GROUP BY qt.token
+    ) t
+  ) m`
+}
+
 app.get('/api/products', async (req, res, next) => {
   try {
-    const { category } = req.query
+    const category = typeof req.query.category === 'string' ? req.query.category.trim() : ''
+    const q = typeof req.query.q === 'string' ? req.query.q.trim() : ''
+
+    if (q.length > 100) {
+      return res.status(400).json({ error: 'Search query is too long' })
+    }
+
+    // Nothing searchable (e.g. only punctuation) means no matches.
+    if (q && !/[a-z0-9]/i.test(q)) {
+      return res.json([])
+    }
+
     const params = [req.deviceId]
+    const where = []
     let sql = productSelect
+
+    if (q) {
+      params.push(q)
+      sql += fuzzyMatch(`$${params.length}`)
+      where.push('m.matches')
+    }
 
     if (category) {
       params.push(category)
-      sql += ' WHERE p.category = $2'
+      where.push(`p.category = $${params.length}`)
     }
 
-    sql += ' ORDER BY p.id'
+    if (where.length) {
+      sql += ` WHERE ${where.join(' AND ')}`
+    }
+
+    sql += q ? ' ORDER BY m.score, m.worst, p.id' : ' ORDER BY p.id'
 
     const { rows } = await pool.query(sql, params)
     res.json(rows.map(toProduct))

@@ -13,7 +13,7 @@ function CategoryProductsView({ category }) {
   useEffect(() => {
     let active = true
 
-    getProducts(category)
+    getProducts({ category })
       .then((data) => {
         if (!active) return
         setProducts(data)

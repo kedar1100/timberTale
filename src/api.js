@@ -22,9 +22,12 @@ export function getCategories() {
   return request('/api/categories')
 }
 
-export function getProducts(category) {
-  const query = category ? `?category=${encodeURIComponent(category)}` : ''
-  return request(`/api/products${query}`)
+export function getProducts({ category, q } = {}) {
+  const params = new URLSearchParams()
+  if (category) params.set('category', category)
+  if (q) params.set('q', q)
+  const query = params.toString()
+  return request(`/api/products${query ? `?${query}` : ''}`)
 }
 
 export function getProduct(id) {

@@ -22,6 +22,7 @@ opened on the same browser.
 /                    → "Shop by Categories" (4 category tiles)
 /category/:category  → products in that category
 /product/:id         → slideshow (left) + name, price, customizer (right)
+/search?q=...        → fuzzy product search results
 ```
 
 ## Project structure
@@ -44,7 +45,8 @@ timber-tale/
 │   ├── pages/
 │   │   ├── Categories.jsx
 │   │   ├── CategoryProducts.jsx
-│   │   └── ProductDetail.jsx
+│   │   ├── ProductDetail.jsx
+│   │   └── SearchResults.jsx
 │   ├── components/
 │   │   ├── ProductCard.jsx
 │   │   └── Slideshow.jsx
@@ -168,6 +170,7 @@ All endpoints return JSON. Except for the health check, every request needs the
 | GET    | `/api/categories`                | –                                                      | `[{ category, count }]`      |
 | GET    | `/api/products`                  | –                                                      | list of products               |
 | GET    | `/api/products?category=bed`     | –                                                      | only that category             |
+| GET    | `/api/products?q=qeun+bed`       | –                                                      | fuzzy search matches           |
 | GET    | `/api/products/:id`              | –                                                      | one product                    |
 | POST   | `/api/configurations`            | `{ productId, lengthMm, widthMm, heightMm, texture }` | `201` + saved configuration  |
 | GET    | `/api/configurations/:productId` | –                                                      | saved configuration or `404` |
@@ -176,6 +179,14 @@ All endpoints return JSON. Except for the health check, every request needs the
 `GET /api/products` returns **effective** values: the device's saved
 configuration if one exists, otherwise the product defaults. `customized`
 is `true` when a saved configuration exists.
+
+`GET /api/products?q=...` does a fuzzy search. Each word in the query is
+compared against the words in the product's name, slug and category using
+PostgreSQL's `levenshtein()` (from the `fuzzystrmatch` extension). A word is
+accepted when its edit distance is within a small limit, or when it is a
+substring (so `ward` finds `Wardrobe`). Results are ranked by total edit
+distance, so exact matches come first and typos like `qeun bed` still find
+`Queen Bed`. Combine `q` with `category` to search inside one category.
 
 Example:
 
@@ -256,8 +267,9 @@ browser ──► vercel.app/            ──► dist/index.html      (static,
    | `PGUSER`     | `<user>`                                 |
    | `PGPASSWORD` | `<password>`                             |
    | `PGSSLMODE`  | `require` (optional)                     |
-3. Deploy. `npm run db:setup` is **not** part of the deploy — the Neon tables
-   already exist and the script is a local/CI tool only.
+3. If this is a fresh Neon database, run `npm run db:setup` once locally against
+   it. That creates the tables and the `fuzzystrmatch` extension that powers
+   fuzzy search. The script is not part of the deploy.
 
 ### Verifying a deployment
 
@@ -265,6 +277,7 @@ browser ──► vercel.app/            ──► dist/index.html      (static,
 | ----------------------- | ------------------------------------------- |
 | `/api/health`           | `{"ok":true}`                               |
 | `/api/categories`       | one row per category                        |
+| `/api/products?q=qeun+bed` | only Queen Bed (fuzzy search works)     |
 | `/product/4`            | product page, no 404 (SPA rewrite works)    |
 | `/category/foo`         | "No furniture found" empty state            |
 | Save, then reload       | configuration still there                   |
