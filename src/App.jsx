@@ -9,7 +9,7 @@ function App() {
     <div className="app">
       <header className="topbar">
         <Link to="/" className="brand">
-          TimberTale.com
+          TimberTales.com
         </Link>
       </header>
 
